@@ -4,6 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 val localEnvironment = Properties().apply {
@@ -25,11 +26,25 @@ android {
         applicationId = "com.example.tradeprofit"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.2"
+        versionCode = 9
+        versionName = "3.6.0"
+        manifestPlaceholders["appLabel"] = "Trade Profit"
+        buildConfigField(
+            "String",
+            "SUPABASE_URL",
+            "\"${secret("SUPABASE_URL").orEmpty()}\""
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_PUBLISHABLE_KEY",
+            "\"${secret("SUPABASE_PUBLISHABLE_KEY").orEmpty()}\""
+        )
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     val releaseSigningConfig = listOf(
         secret("TRADEPROFIT_KEYSTORE_PATH"),
@@ -46,6 +61,11 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            manifestPlaceholders["appLabel"] = "Trade Profit Preview"
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -57,12 +77,16 @@ android {
         }
         create("optimized") {
             initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-optimized"
+            manifestPlaceholders["appLabel"] = "Trade Profit Preview"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -70,6 +94,11 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
+    implementation(platform("io.github.jan-tennert.supabase:bom:3.0.0"))
+    implementation("io.github.jan-tennert.supabase:auth-kt")
+    implementation("io.ktor:ktor-client-okhttp:3.0.0-rc-1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
@@ -77,5 +106,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -1,0 +1,100 @@
+name: Release Android and Windows
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      TRADEPROFIT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      TRADEPROFIT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      TRADEPROFIT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate Android signing secrets
+        shell: bash
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$TRADEPROFIT_KEYSTORE_PASSWORD"
+          test -n "$TRADEPROFIT_KEY_ALIAS"
+          test -n "$TRADEPROFIT_KEY_PASSWORD"
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+          APP_VERSION="$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n 1)"
+          test "$GITHUB_REF_NAME" = "v$APP_VERSION"
+      - name: Restore signing key
+        shell: bash
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/tradeprofit-release.jks"
+      - name: Build signed Android release
+        env:
+          TRADEPROFIT_KEYSTORE_PATH: ${{ runner.temp }}/tradeprofit-release.jks
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew :core:test :app:assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk trade-profit-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: trade-profit-android.apk
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $buildScript = Get-Content -Raw desktopApp/build.gradle.kts
+          if ($buildScript -notmatch 'packageVersion = "([^"]+)"') { throw "Desktop version is missing." }
+          if ($env:GITHUB_REF_NAME -ne "v$($Matches[1])") { throw "The tag does not match the desktop version." }
+          .\gradlew.bat :core:test :desktopApp:packageMsi --stacktrace
+          $installer = Get-ChildItem -Path desktopApp/build/compose/binaries/main/msi -Filter *.msi | Select-Object -First 1
+          if ($null -eq $installer) { throw "Compose did not produce an MSI." }
+          Copy-Item -LiteralPath $installer.FullName -Destination trade-profit-windows-x64.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: trade-profit-windows-x64.msi
+          if-no-files-found: error
+
+  publish:
+    needs:
+      - android
+      - windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            release-assets/android-release/trade-profit-android.apk \
+            release-assets/windows-release/trade-profit-windows-x64.msi \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Trade Profit $GITHUB_REF_NAME" \
+            --generate-notes
