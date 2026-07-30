@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Inventory2
@@ -83,12 +84,15 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.example.tradeprofit.core.DEFAULT_FEE_BASIS_POINTS
+import com.example.tradeprofit.core.AppUpdate
+import com.example.tradeprofit.core.AppUpdateChecker
 import com.example.tradeprofit.core.ListingEvent
 import com.example.tradeprofit.core.TradeCalculation
 import com.example.tradeprofit.core.TradeMath
 import com.example.tradeprofit.core.TradePriceHistory
 import com.example.tradeprofit.core.TradeRecord
 import com.example.tradeprofit.core.TradeStatus
+import com.example.tradeprofit.core.UpdatePlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -336,6 +340,10 @@ private fun TradeProfitDesktop() {
     var accountEmail by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
     var syncMessage by remember { mutableStateOf("Saved locally") }
+    var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var updateDialogVisible by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isInstallingUpdate by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val auth = remember { DesktopCloudAuth() }
@@ -377,6 +385,31 @@ private fun TradeProfitDesktop() {
         }
     }
 
+    fun checkForUpdates(reportCurrent: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    AppUpdateChecker.check(DESKTOP_APP_VERSION, UpdatePlatform.WINDOWS)
+                }
+            }.onSuccess { update ->
+                availableUpdate = update
+                updateDialogVisible = update != null
+                if (update == null && reportCurrent) {
+                    snackbar.showSnackbar("Trade Profit is up to date.")
+                }
+            }.onFailure {
+                if (reportCurrent) {
+                    snackbar.showSnackbar(
+                        "Could not check for updates: ${it.message ?: "network unavailable"}"
+                    )
+                }
+            }
+            isCheckingUpdate = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         runCatching {
             records = withContext(Dispatchers.IO) { DesktopStorage.load() }
@@ -386,6 +419,18 @@ private fun TradeProfitDesktop() {
         }.onFailure {
             syncMessage = "Saved locally"
             snackbar.showSnackbar("Cloud unavailable; local journal is ready.")
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val update = withContext(Dispatchers.IO) {
+            runCatching {
+                AppUpdateChecker.check(DESKTOP_APP_VERSION, UpdatePlatform.WINDOWS)
+            }.getOrNull()
+        }
+        if (update != null) {
+            availableUpdate = update
+            updateDialogVisible = true
         }
     }
 
@@ -429,6 +474,10 @@ private fun TradeProfitDesktop() {
                     onSearch = { search = it },
                     accountEmail = accountEmail,
                     isSyncing = isSyncing,
+                    availableUpdate = availableUpdate,
+                    isCheckingUpdate = isCheckingUpdate,
+                    onInstallUpdate = { updateDialogVisible = true },
+                    onCheckUpdate = { checkForUpdates(reportCurrent = true) },
                     onSync = { scope.launch { sync() } },
                     onSignIn = {
                         scope.launch {
@@ -594,6 +643,52 @@ private fun TradeProfitDesktop() {
             }
         )
     }
+
+    val update = availableUpdate
+    if (update != null && updateDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { updateDialogVisible = false },
+            title = { Text("Version ${update.version} is available") },
+            text = {
+                Text(
+                    "Trade Profit will verify the GitHub release, then Windows Installer will ask you to approve the update."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isInstallingUpdate,
+                    onClick = {
+                        isInstallingUpdate = true
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    DesktopAppUpdater.downloadAndLaunch(update)
+                                }
+                            }.onSuccess {
+                                updateDialogVisible = false
+                                snackbar.showSnackbar(
+                                    "Update downloaded. Complete the Windows Installer prompt."
+                                )
+                            }.onFailure {
+                                snackbar.showSnackbar(
+                                    "Update failed: ${it.message ?: "download unavailable"}"
+                                )
+                            }
+                            isInstallingUpdate = false
+                        }
+                    }
+                ) {
+                    Text(if (isInstallingUpdate) "Downloading..." else "Install update")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isInstallingUpdate,
+                    onClick = { updateDialogVisible = false }
+                ) { Text("Later") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -701,6 +796,10 @@ private fun DesktopTopBar(
     onSearch: (String) -> Unit,
     accountEmail: String?,
     isSyncing: Boolean,
+    availableUpdate: AppUpdate?,
+    isCheckingUpdate: Boolean,
+    onInstallUpdate: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onSync: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit
@@ -749,6 +848,18 @@ private fun DesktopTopBar(
                 Spacer(Modifier.width(8.dp))
                 Text(if (isSyncing) "Syncing" else if (accountEmail == null) "Connect" else "Sync")
             }
+            if (availableUpdate != null) {
+                OutlinedButton(
+                    onClick = onInstallUpdate,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.height(48.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.Amber)
+                ) {
+                    Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Update ${availableUpdate.version}")
+                }
+            }
             Box {
                 IconButton(onClick = { accountMenu = true }) {
                     Icon(Icons.Outlined.AccountCircle, "Account", Modifier.size(26.dp))
@@ -784,6 +895,23 @@ private fun DesktopTopBar(
                             }
                         )
                     }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (isCheckingUpdate) {
+                                    "Checking for updates..."
+                                } else {
+                                    "Check for updates · $DESKTOP_APP_VERSION"
+                                }
+                            )
+                        },
+                        enabled = !isCheckingUpdate,
+                        onClick = {
+                            accountMenu = false
+                            onCheckUpdate()
+                        }
+                    )
                 }
             }
         }

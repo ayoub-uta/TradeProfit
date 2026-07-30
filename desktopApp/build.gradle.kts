@@ -42,7 +42,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Trade Profit"
-            packageVersion = "0.1.0"
+            packageVersion = "3.6.0"
             vendor = "Trade Profit"
             description = "A private Dofus trade and profit tracker"
             windows {

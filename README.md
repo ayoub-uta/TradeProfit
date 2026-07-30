@@ -18,6 +18,7 @@ trade prices always come from the user.
 - Time to sell and grouped item performance
 - Search, stage filters, and most-profitable sorting
 - Local-first storage with optional Google sign-in and Supabase sync
+- Verified in-app updates from published GitHub releases
 
 The bundled French catalog contains more than 17,000 items from the Dofusdude
 API. Icons are downloaded only when needed and cached by the apps.
@@ -90,6 +91,38 @@ service-role keys must never be committed.
    ```
 
 The Google secret belongs only in the Supabase dashboard.
+
+## Releases and updates
+
+Android and Windows check the repository's latest published GitHub release.
+When a newer version is available, the app downloads the platform-specific
+asset, verifies its size and GitHub-provided SHA-256 digest when available, and
+hands installation to the operating system for user approval.
+
+Android updates require the same signing key for every release. Configure these
+GitHub Actions repository secrets before pushing the first version tag:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY`
+
+`ANDROID_KEYSTORE_BASE64` is the release JKS file encoded as Base64. Back up the
+original keystore securely; losing it prevents installed Android copies from
+accepting future updates.
+
+After merging a version bump, publish both platforms by pushing a matching tag:
+
+```powershell
+git tag v3.6.0
+git push origin v3.6.0
+```
+
+The release workflow builds a signed `trade-profit-android.apk` and a
+`trade-profit-windows-x64.msi`. Those exact stable filenames are part of the
+updater contract and should not be changed without updating the clients.
 
 ## Refresh the item catalog
 

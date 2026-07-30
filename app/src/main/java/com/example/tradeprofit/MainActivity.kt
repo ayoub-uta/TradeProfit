@@ -102,6 +102,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.tradeprofit.core.DEFAULT_FEE_BASIS_POINTS
+import com.example.tradeprofit.core.AppUpdate
+import com.example.tradeprofit.core.AppUpdateChecker
 import com.example.tradeprofit.core.ListingEvent
 import com.example.tradeprofit.core.MAX_FEE_BASIS_POINTS
 import com.example.tradeprofit.core.TradeCalculation
@@ -109,6 +111,7 @@ import com.example.tradeprofit.core.TradeMath
 import com.example.tradeprofit.core.TradePriceHistory
 import com.example.tradeprofit.core.TradeRecord
 import com.example.tradeprofit.core.TradeStatus
+import com.example.tradeprofit.core.UpdatePlatform
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
@@ -270,6 +273,10 @@ private fun TradeProfitApp() {
     var cloudEmail by remember { mutableStateOf<String?>(null) }
     var isCloudSyncing by remember { mutableStateOf(false) }
     var cloudSyncNonce by remember { mutableStateOf(0) }
+    var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var updateDialogVisible by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isInstallingUpdate by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val currentPage = AppPage.valueOf(currentPageName)
@@ -370,6 +377,31 @@ private fun TradeProfitApp() {
         listingIsRelist = isRelist
     }
 
+    fun checkForUpdates(reportCurrent: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    AppUpdateChecker.check(BuildConfig.VERSION_NAME, UpdatePlatform.ANDROID)
+                }
+            }.onSuccess { update ->
+                availableUpdate = update
+                updateDialogVisible = update != null
+                if (update == null && reportCurrent) {
+                    snackbarHostState.showSnackbar("Trade Profit is up to date.")
+                }
+            }.onFailure {
+                if (reportCurrent) {
+                    snackbarHostState.showSnackbar(
+                        "Could not check for updates: ${it.message ?: "network unavailable"}"
+                    )
+                }
+            }
+            isCheckingUpdate = false
+        }
+    }
+
     fun advance(record: TradeRecord) {
         when (val next = record.status.next()) {
             TradeStatus.SOLD -> saleRecord = record
@@ -398,6 +430,18 @@ private fun TradeProfitApp() {
         cloudEmail = client.auth.currentUserOrNull()?.email
         client.auth.sessionStatus.collect {
             cloudEmail = client.auth.currentUserOrNull()?.email
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val update = withContext(Dispatchers.IO) {
+            runCatching {
+                AppUpdateChecker.check(BuildConfig.VERSION_NAME, UpdatePlatform.ANDROID)
+            }.getOrNull()
+        }
+        if (update != null) {
+            availableUpdate = update
+            updateDialogVisible = true
         }
     }
 
@@ -723,6 +767,32 @@ private fun TradeProfitApp() {
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    HorizontalDivider()
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            accountDialogVisible = false
+                            checkForUpdates(reportCurrent = true)
+                        },
+                        enabled = !isCheckingUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                availableUpdate?.let { "Install version ${it.version}" }
+                                    ?: "Check for updates"
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -773,6 +843,61 @@ private fun TradeProfitApp() {
                     }
                     TextButton(onClick = { accountDialogVisible = false }) { Text("Close") }
                 }
+            }
+        )
+    }
+
+    val update = availableUpdate
+    if (update != null && updateDialogVisible) {
+        AlertDialog(
+            onDismissRequest = { updateDialogVisible = false },
+            title = { Text("Version ${update.version} is available") },
+            text = {
+                Text(
+                    "Trade Profit will verify the GitHub release download, then Android will ask you to approve the installation."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isInstallingUpdate,
+                    onClick = {
+                        isInstallingUpdate = true
+                        scope.launch {
+                            runCatching {
+                                AppUpdateInstaller.install(context, update)
+                            }.onSuccess { result ->
+                                updateDialogVisible = false
+                                val message = when (result) {
+                                    InstallStartResult.STARTED ->
+                                        "Update downloaded. Approve the Android installation prompt."
+                                    InstallStartResult.NEEDS_PERMISSION ->
+                                        "Allow installs from Trade Profit, then tap Install update again."
+                                }
+                                snackbarHostState.showSnackbar(message)
+                            }.onFailure {
+                                snackbarHostState.showSnackbar(
+                                    "Update failed: ${it.message ?: "download unavailable"}"
+                                )
+                            }
+                            isInstallingUpdate = false
+                        }
+                    }
+                ) {
+                    if (isInstallingUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Install update")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isInstallingUpdate,
+                    onClick = { updateDialogVisible = false }
+                ) { Text("Later") }
             }
         )
     }
