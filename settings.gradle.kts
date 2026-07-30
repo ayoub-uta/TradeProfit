@@ -16,4 +16,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "TradeProfit"
 include(":app")
+include(":core")
+include(":desktopApp")
 
