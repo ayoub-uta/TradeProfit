@@ -121,8 +121,11 @@ git push origin v3.6.0
 ```
 
 The release workflow builds a signed `trade-profit-android.apk` and a
-`trade-profit-windows-x64.msi`. Those exact stable filenames are part of the
-updater contract and should not be changed without updating the clients.
+`trade-profit-windows-x64.msi`. It also builds
+`trade-profit-windows-portable.zip`, a self-contained Windows version that can
+be extracted and run without installation or a separate Java runtime. The MSI
+filename is part of the updater contract and should not be changed without
+updating the clients.
 
 ## Refresh the item catalog
 

@@ -8,7 +8,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
-internal const val DESKTOP_APP_VERSION = "3.6.0"
+internal const val DESKTOP_APP_VERSION = "3.6.1"
 
 internal object DesktopAppUpdater {
     fun downloadAndLaunch(update: AppUpdate) {
