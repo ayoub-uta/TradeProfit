@@ -67,26 +67,32 @@ jobs:
         run: |
           $buildScript = Get-Content -Raw desktopApp/build.gradle.kts
           if ($buildScript -notmatch 'packageVersion = "([^"]+)"') { throw "Desktop version is missing." }
-          if ($env:GITHUB_REF_NAME -ne "v$($Matches[1])") { throw "The tag does not match the desktop version." }
-          .\gradlew.bat :core:test :desktopApp:packageMsi :desktopApp:packagePortableZip --stacktrace
+          $packageVersion = $Matches[1]
+          if ($env:GITHUB_REF_NAME -ne "v$packageVersion") { throw "The tag does not match the desktop version." }
+          .\gradlew.bat :core:test :desktopApp:packageMsi :desktopApp:packagePortableExe --stacktrace
           $installer = Get-ChildItem -Path desktopApp/build/compose/binaries/main/msi -Filter *.msi | Select-Object -First 1
           if ($null -eq $installer) { throw "Compose did not produce an MSI." }
           Copy-Item -LiteralPath $installer.FullName -Destination trade-profit-windows-x64.msi
-          $portable = Get-Item -LiteralPath desktopApp/build/compose/binaries/main/portable/trade-profit-windows-portable.zip
-          if ($portable.Length -lt 1000000) { throw "The portable ZIP is unexpectedly small." }
-          $smokeRoot = Join-Path $env:RUNNER_TEMP "trade-profit-portable-smoke"
-          Expand-Archive -LiteralPath $portable.FullName -DestinationPath $smokeRoot
-          $portableExe = Join-Path $smokeRoot "Trade Profit/Trade Profit.exe"
-          if (-not (Test-Path -LiteralPath $portableExe)) { throw "The portable ZIP does not contain Trade Profit.exe." }
-          $portableRuntime = Join-Path $smokeRoot "Trade Profit/runtime/bin/server/jvm.dll"
-          if (-not (Test-Path -LiteralPath $portableRuntime)) { throw "The portable ZIP does not contain its bundled Java runtime." }
-          Copy-Item -LiteralPath $portable.FullName -Destination trade-profit-windows-portable.zip
+          $portable = Get-Item -LiteralPath desktopApp/build/compose/binaries/main/portable/trade-profit-windows-portable.exe
+          if ($portable.Length -lt 1000000) { throw "The portable executable is unexpectedly small." }
+          $smoke = Start-Process -FilePath $portable.FullName -ArgumentList "--portable-self-test" -PassThru -Wait
+          if ($smoke.ExitCode -ne 0) { throw "The portable executable self-test failed with exit code $($smoke.ExitCode)." }
+          $portableCache = Join-Path $env:LOCALAPPDATA "Trade Profit/portable/$packageVersion"
+          $portableExe = Join-Path $portableCache "Trade Profit.exe"
+          if (-not (Test-Path -LiteralPath $portableExe)) { throw "The portable executable did not prepare Trade Profit.exe." }
+          $portableRuntime = Join-Path $portableCache "runtime/bin/server/jvm.dll"
+          if (-not (Test-Path -LiteralPath $portableRuntime)) { throw "The portable executable did not prepare its bundled Java runtime." }
+          $payloadMarker = Join-Path $portableCache ".payload-sha256"
+          if ((Get-Content -Raw -LiteralPath $payloadMarker).Trim() -notmatch '^[0-9a-f]{64}$') {
+            throw "The portable executable did not verify its embedded payload."
+          }
+          Copy-Item -LiteralPath $portable.FullName -Destination trade-profit-windows-portable.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: |
             trade-profit-windows-x64.msi
-            trade-profit-windows-portable.zip
+            trade-profit-windows-portable.exe
           if-no-files-found: error
 
   publish:
@@ -106,7 +112,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             release-assets/android-release/trade-profit-android.apk \
             release-assets/windows-release/trade-profit-windows-x64.msi \
-            release-assets/windows-release/trade-profit-windows-portable.zip \
+            release-assets/windows-release/trade-profit-windows-portable.exe \
             --repo "$GITHUB_REPOSITORY" \
             --title "Trade Profit $GITHUB_REF_NAME" \
             --generate-notes

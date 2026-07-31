@@ -26,8 +26,8 @@ android {
         applicationId = "com.example.tradeprofit"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.6.1"
+        versionCode = 11
+        versionName = "3.6.2"
         manifestPlaceholders["appLabel"] = "Trade Profit"
         buildConfigField(
             "String",

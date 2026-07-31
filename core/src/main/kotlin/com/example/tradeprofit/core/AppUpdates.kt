@@ -8,7 +8,8 @@ import java.net.URI
 
 enum class UpdatePlatform(val assetName: String) {
     ANDROID("trade-profit-android.apk"),
-    WINDOWS("trade-profit-windows-x64.msi")
+    WINDOWS("trade-profit-windows-x64.msi"),
+    WINDOWS_PORTABLE("trade-profit-windows-portable.exe")
 }
 
 data class AppUpdate(
