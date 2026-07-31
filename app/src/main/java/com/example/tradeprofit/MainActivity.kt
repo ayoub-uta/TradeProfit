@@ -36,7 +36,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Dashboard
@@ -270,6 +269,7 @@ private fun TradeProfitApp() {
     var deleteRecord by remember { mutableStateOf<TradeRecord?>(null) }
     var historyRecord by remember { mutableStateOf<TradeRecord?>(null) }
     var accountDialogVisible by remember { mutableStateOf(false) }
+    var signOutDialogVisible by remember { mutableStateOf(false) }
     var cloudEmail by remember { mutableStateOf<String?>(null) }
     var isCloudSyncing by remember { mutableStateOf(false) }
     var cloudSyncNonce by remember { mutableStateOf(0) }
@@ -502,7 +502,14 @@ private fun TradeProfitApp() {
                         onClick = { accountDialogVisible = true },
                         modifier = Modifier.padding(end = 8.dp)
                     ) {
-                        Icon(Icons.Outlined.AccountCircle, contentDescription = "Account")
+                        Text(
+                            cloudEmail
+                                ?.substringBefore("@")
+                                ?.firstOrNull()
+                                ?.uppercase()
+                                ?: "···",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -752,22 +759,37 @@ private fun TradeProfitApp() {
     if (accountDialogVisible) {
         AlertDialog(
             onDismissRequest = { accountDialogVisible = false },
-            title = { Text("Phone and PC sync") },
+            title = { Text("Account") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        cloudEmail?.let { "Signed in as $it" }
-                            ?: "Sign in with Google to keep the same private journal on phone and PC."
-                    )
-                    Text(
-                        if (AndroidCloudAuth.isConfigured) {
-                            "Your prices and trades go to your own protected Supabase rows."
-                        } else {
-                            "Cloud settings are missing from this build."
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (cloudEmail == null) {
+                        Text("Sign in to use the same journal on this phone and your PC.")
+                        if (!AndroidCloudAuth.isConfigured) {
+                            Text(
+                                "Google sign-in is not available in this build.",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Signed in",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            cloudEmail.orEmpty(),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (isCloudSyncing) "Syncing journal..." else "Journal sync is on.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     HorizontalDivider()
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         "Version ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,
@@ -826,22 +848,87 @@ private fun TradeProfitApp() {
                         TextButton(
                             enabled = !isCloudSyncing,
                             onClick = {
-                                scope.launch {
-                                    runCatching { AndroidCloudAuth.signOut() }
-                                        .onSuccess {
-                                            cloudEmail = null
-                                            accountDialogVisible = false
-                                        }
-                                        .onFailure {
-                                            snackbarHostState.showSnackbar(
-                                                "Sign out failed: ${it.message ?: "unknown error"}"
-                                            )
-                                        }
-                                }
+                                accountDialogVisible = false
+                                signOutDialogVisible = true
                             }
                         ) { Text("Sign out") }
                     }
                     TextButton(onClick = { accountDialogVisible = false }) { Text("Close") }
+                }
+            }
+        )
+    }
+
+    if (signOutDialogVisible) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isCloudSyncing) signOutDialogVisible = false
+            },
+            title = { Text("Sign out and clear this phone?") },
+            text = {
+                Text(
+                    "Your journal will sync first, then its local copy will be removed from this phone. " +
+                        "Your cloud journal stays available when this account reconnects."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isCloudSyncing,
+                    onClick = {
+                        scope.launch {
+                            isCloudSyncing = true
+                            runCatching {
+                                val merged = withContext(Dispatchers.IO) {
+                                    AndroidCloudAuth.sync(context, records)
+                                }
+                                withContext(Dispatchers.IO) {
+                                    when (val synced = TradeStorage.save(context, merged)) {
+                                        StorageWriteResult.Success -> Unit
+                                        is StorageWriteResult.Failure -> error(synced.message)
+                                    }
+                                    when (val cleared = TradeStorage.save(context, emptyList())) {
+                                        StorageWriteResult.Success -> Unit
+                                        is StorageWriteResult.Failure -> error(cleared.message)
+                                    }
+                                }
+                                AndroidCloudAuth.signOut()
+                            }.onSuccess {
+                                records = emptyList()
+                                cloudEmail = null
+                                deleteRecord = null
+                                historyRecord = null
+                                editorVisible = false
+                                signOutDialogVisible = false
+                                snackbarHostState.showSnackbar(
+                                    "Signed out. This phone no longer keeps that journal."
+                                )
+                            }.onFailure {
+                                snackbarHostState.showSnackbar(
+                                    "Could not safely sign out: ${it.message ?: "sync unavailable"}"
+                                )
+                            }
+                            isCloudSyncing = false
+                        }
+                    }
+                ) {
+                    if (isCloudSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Syncing")
+                    } else {
+                        Text("Sign out & clear phone")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isCloudSyncing,
+                    onClick = { signOutDialogVisible = false }
+                ) {
+                    Text("Cancel")
                 }
             }
         )

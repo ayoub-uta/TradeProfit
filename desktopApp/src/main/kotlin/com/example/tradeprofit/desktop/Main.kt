@@ -3,6 +3,10 @@ package com.example.tradeprofit.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,31 +25,33 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -72,14 +78,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -94,7 +108,11 @@ import com.example.tradeprofit.core.TradeRecord
 import com.example.tradeprofit.core.TradeStatus
 import com.example.tradeprofit.core.UpdatePlatform
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -115,18 +133,180 @@ import java.util.concurrent.Semaphore
 import org.jetbrains.skia.Image as SkiaImage
 
 private object DesktopTokens {
-    val Background = Color(0xFF101114)
-    val Chrome = Color(0xFF15171B)
-    val Surface = Color(0xFF1A1D21)
-    val SurfaceRaised = Color(0xFF202329)
-    val Border = Color(0xFF343941)
-    val BorderSoft = Color(0xFF292D33)
-    val Text = Color(0xFFF3F1EC)
-    val TextMuted = Color(0xFFAAAEB6)
-    val Amber = Color(0xFFF2C94C)
-    val AmberMuted = Color(0xFF332C17)
-    val Green = Color(0xFF71D58A)
-    val Red = Color(0xFFFF6B6B)
+    val Background = Color(0xFF0D1014)
+    val BackgroundRaised = Color(0xFF11151A)
+    val Chrome = Color(0xFF101318)
+    val Surface = Color(0xFF161A20)
+    val SurfaceRaised = Color(0xFF1C2128)
+    val SurfaceHover = Color(0xFF20262E)
+    val Border = Color(0xFF353C46)
+    val BorderSoft = Color(0xFF292F37)
+    val Text = Color(0xFFF6F2E8)
+    val TextMuted = Color(0xFFA9AFB9)
+    val TextSubtle = Color(0xFF7C838E)
+    val Amber = Color(0xFFF1BD34)
+    val AmberBright = Color(0xFFFFD45C)
+    val AmberMuted = Color(0xFF342A14)
+    val AmberSoft = Color(0xFF584516)
+    val Green = Color(0xFF5EDB82)
+    val GreenMuted = Color(0xFF173723)
+    val Blue = Color(0xFF78B7FF)
+    val Red = Color(0xFFFF7474)
+}
+
+private fun PathBuilder.cubicTo(
+    x1: Float,
+    y1: Float,
+    x2: Float,
+    y2: Float,
+    x3: Float,
+    y3: Float
+) {
+    curveTo(x1, y1, x2, y2, x3, y3)
+}
+
+private fun tradeIcon(name: String, block: PathBuilder.() -> Unit): ImageVector =
+    ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathBuilder = block
+        )
+    }.build()
+
+private object TradeIcons {
+    val Dashboard = tradeIcon("TradeDashboard") {
+        moveTo(4f, 4f); lineTo(10f, 4f); lineTo(10f, 10f); lineTo(4f, 10f); close()
+        moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f); lineTo(14f, 10f); close()
+        moveTo(4f, 14f); lineTo(10f, 14f); lineTo(10f, 20f); lineTo(4f, 20f); close()
+        moveTo(14f, 14f); lineTo(20f, 14f); lineTo(20f, 20f); lineTo(14f, 20f); close()
+    }
+    val Watchlist = tradeIcon("TradeWatchlist") {
+        moveTo(12f, 3.7f); lineTo(14.6f, 8.8f); lineTo(20.2f, 9.6f)
+        lineTo(16.1f, 13.6f); lineTo(17.1f, 19.2f); lineTo(12f, 16.6f)
+        lineTo(6.9f, 19.2f); lineTo(7.9f, 13.6f); lineTo(3.8f, 9.6f)
+        lineTo(9.4f, 8.8f); close()
+    }
+    val Trades = tradeIcon("TradeArrows") {
+        moveTo(4f, 8f); lineTo(18f, 8f); moveTo(14.5f, 4.5f); lineTo(18f, 8f); lineTo(14.5f, 11.5f)
+        moveTo(20f, 16f); lineTo(6f, 16f); moveTo(9.5f, 12.5f); lineTo(6f, 16f); lineTo(9.5f, 19.5f)
+    }
+    val Insights = tradeIcon("TradeInsights") {
+        moveTo(4f, 20f); lineTo(4f, 13f); lineTo(8f, 13f); lineTo(8f, 20f); close()
+        moveTo(10f, 20f); lineTo(10f, 7f); lineTo(14f, 7f); lineTo(14f, 20f); close()
+        moveTo(16f, 20f); lineTo(16f, 10f); lineTo(20f, 10f); lineTo(20f, 20f); close()
+    }
+    val Add = tradeIcon("TradeAdd") {
+        moveTo(12f, 4.5f); lineTo(12f, 19.5f); moveTo(4.5f, 12f); lineTo(19.5f, 12f)
+    }
+    val Search = tradeIcon("TradeSearch") {
+        moveTo(10.5f, 4f)
+        cubicTo(6.9f, 4f, 4f, 6.9f, 4f, 10.5f)
+        cubicTo(4f, 14.1f, 6.9f, 17f, 10.5f, 17f)
+        cubicTo(14.1f, 17f, 17f, 14.1f, 17f, 10.5f)
+        cubicTo(17f, 6.9f, 14.1f, 4f, 10.5f, 4f)
+        close()
+        moveTo(15.2f, 15.2f); lineTo(20.5f, 20.5f)
+    }
+    val Sync = tradeIcon("TradeSync") {
+        moveTo(19.4f, 8.5f)
+        cubicTo(18.1f, 5.8f, 15.3f, 4f, 12f, 4f)
+        cubicTo(8.8f, 4f, 6f, 5.7f, 4.6f, 8.3f)
+        moveTo(19.4f, 8.5f); lineTo(19.7f, 4.7f); moveTo(19.4f, 8.5f); lineTo(15.7f, 8.2f)
+        moveTo(4.6f, 15.5f)
+        cubicTo(5.9f, 18.2f, 8.7f, 20f, 12f, 20f)
+        cubicTo(15.2f, 20f, 18f, 18.3f, 19.4f, 15.7f)
+        moveTo(4.6f, 15.5f); lineTo(4.3f, 19.3f); moveTo(4.6f, 15.5f); lineTo(8.3f, 15.8f)
+    }
+    val Account = tradeIcon("TradeAccount") {
+        moveTo(12f, 4f)
+        cubicTo(9.8f, 4f, 8f, 5.8f, 8f, 8f)
+        cubicTo(8f, 10.2f, 9.8f, 12f, 12f, 12f)
+        cubicTo(14.2f, 12f, 16f, 10.2f, 16f, 8f)
+        cubicTo(16f, 5.8f, 14.2f, 4f, 12f, 4f)
+        close()
+        moveTo(4.8f, 20f); cubicTo(5.5f, 15.9f, 8.1f, 14f, 12f, 14f)
+        cubicTo(15.9f, 14f, 18.5f, 15.9f, 19.2f, 20f)
+    }
+    val Filter = tradeIcon("TradeFilter") {
+        moveTo(4f, 6f); lineTo(20f, 6f)
+        moveTo(7f, 12f); lineTo(17f, 12f)
+        moveTo(10f, 18f); lineTo(14f, 18f)
+    }
+    val Box = tradeIcon("TradeBox") {
+        moveTo(5f, 8f); lineTo(19f, 8f); lineTo(18f, 20f); lineTo(6f, 20f); close()
+        moveTo(4f, 4f); lineTo(20f, 4f); lineTo(20f, 8f); lineTo(4f, 8f); close()
+        moveTo(9f, 12f); lineTo(15f, 12f)
+    }
+    val Cloud = tradeIcon("TradeCloud") {
+        moveTo(7f, 18f)
+        cubicTo(4.8f, 18f, 3f, 16.2f, 3f, 14f)
+        cubicTo(3f, 11.9f, 4.6f, 10.2f, 6.7f, 10f)
+        cubicTo(7.4f, 6.9f, 9.7f, 5f, 12.7f, 5f)
+        cubicTo(16.1f, 5f, 18.8f, 7.5f, 19.1f, 10.8f)
+        cubicTo(20.8f, 11.3f, 22f, 12.9f, 22f, 14.7f)
+        cubicTo(22f, 16.5f, 20.5f, 18f, 18.7f, 18f)
+        close()
+    }
+    val Offline = tradeIcon("TradeOffline") {
+        moveTo(4f, 8f); cubicTo(8.8f, 4.4f, 15.2f, 4.4f, 20f, 8f)
+        moveTo(7f, 11.4f); cubicTo(9.9f, 9.3f, 14.1f, 9.3f, 17f, 11.4f)
+        moveTo(10f, 15f); cubicTo(11.2f, 14.1f, 12.8f, 14.1f, 14f, 15f)
+        moveTo(4f, 4f); lineTo(20f, 20f)
+    }
+    val Exit = tradeIcon("TradeExit") {
+        moveTo(4f, 4f); lineTo(12f, 4f); lineTo(12f, 20f); lineTo(4f, 20f); close()
+        moveTo(9f, 12f); lineTo(20f, 12f); moveTo(16.5f, 8.5f); lineTo(20f, 12f); lineTo(16.5f, 15.5f)
+    }
+    val Lock = tradeIcon("TradeLock") {
+        moveTo(6f, 10f); lineTo(18f, 10f); lineTo(18f, 20f); lineTo(6f, 20f); close()
+        moveTo(8.5f, 10f); lineTo(8.5f, 7.5f)
+        cubicTo(8.5f, 5.6f, 10f, 4f, 12f, 4f)
+        cubicTo(14f, 4f, 15.5f, 5.6f, 15.5f, 7.5f); lineTo(15.5f, 10f)
+    }
+    val Edit = tradeIcon("TradeEdit") {
+        moveTo(5f, 19f); lineTo(8.8f, 18.2f); lineTo(19f, 8f)
+        cubicTo(19.8f, 7.2f, 19.8f, 5.9f, 19f, 5.1f)
+        cubicTo(18.2f, 4.3f, 16.9f, 4.3f, 16.1f, 5.1f)
+        lineTo(5.9f, 15.3f); close()
+        moveTo(14.7f, 6.5f); lineTo(17.6f, 9.4f)
+    }
+    val Copy = tradeIcon("TradeCopy") {
+        moveTo(8f, 8f); lineTo(20f, 8f); lineTo(20f, 20f); lineTo(8f, 20f); close()
+        moveTo(16f, 8f); lineTo(16f, 4f); lineTo(4f, 4f); lineTo(4f, 16f); lineTo(8f, 16f)
+    }
+    val Delete = tradeIcon("TradeDelete") {
+        moveTo(5f, 7f); lineTo(19f, 7f)
+        moveTo(9f, 7f); lineTo(9f, 4f); lineTo(15f, 4f); lineTo(15f, 7f)
+        moveTo(7f, 7f); lineTo(8f, 20f); lineTo(16f, 20f); lineTo(17f, 7f)
+        moveTo(10f, 11f); lineTo(10.5f, 17f); moveTo(14f, 11f); lineTo(13.5f, 17f)
+    }
+    val CheckCircle = tradeIcon("TradeCheckCircle") {
+        moveTo(12f, 3.5f)
+        cubicTo(7.3f, 3.5f, 3.5f, 7.3f, 3.5f, 12f)
+        cubicTo(3.5f, 16.7f, 7.3f, 20.5f, 12f, 20.5f)
+        cubicTo(16.7f, 20.5f, 20.5f, 16.7f, 20.5f, 12f)
+        cubicTo(20.5f, 7.3f, 16.7f, 3.5f, 12f, 3.5f)
+        close()
+        moveTo(8f, 12f); lineTo(10.7f, 14.7f); lineTo(16.5f, 9f)
+    }
+    val Circle = tradeIcon("TradeCircle") {
+        moveTo(12f, 4f)
+        cubicTo(7.6f, 4f, 4f, 7.6f, 4f, 12f)
+        cubicTo(4f, 16.4f, 7.6f, 20f, 12f, 20f)
+        cubicTo(16.4f, 20f, 20f, 16.4f, 20f, 12f)
+        cubicTo(20f, 7.6f, 16.4f, 4f, 12f, 4f)
+        close()
+    }
 }
 
 private val DesktopColors = darkColorScheme(
@@ -151,10 +331,10 @@ private enum class DesktopPage(
     val label: String,
     val icon: ImageVector
 ) {
-    DASHBOARD("Dashboard", Icons.Outlined.Dashboard),
-    WATCHLIST("Watchlist", Icons.Outlined.StarBorder),
-    TRADES("Trades", Icons.Outlined.SwapHoriz),
-    INSIGHTS("Insights", Icons.Outlined.BarChart)
+    DASHBOARD("Dashboard", TradeIcons.Dashboard),
+    WATCHLIST("Watchlist", TradeIcons.Watchlist),
+    TRADES("Trades", TradeIcons.Trades),
+    INSIGHTS("Insights", TradeIcons.Insights)
 }
 
 private enum class DesktopSort(val label: String) {
@@ -310,9 +490,16 @@ private object DesktopIconCache {
 
 fun main() = application {
     val state = rememberWindowState(width = 1380.dp, height = 850.dp)
+    val appIcon = remember {
+        DesktopItemCatalog::class.java.getResourceAsStream("/trade-profit-icon.png")
+            ?.use { stream ->
+                BitmapPainter(SkiaImage.makeFromEncoded(stream.readBytes()).toComposeImageBitmap())
+            }
+    }
     Window(
         title = "Trade Profit",
         state = state,
+        icon = appIcon,
         onCloseRequest = ::exitApplication
     ) {
         LaunchedEffect(Unit) {
@@ -339,6 +526,11 @@ private fun TradeProfitDesktop() {
     var deleteCandidate by remember { mutableStateOf<TradeRecord?>(null) }
     var accountEmail by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
+    var isConnecting by remember { mutableStateOf(false) }
+    var signInJob by remember { mutableStateOf<Job?>(null) }
+    var connectDialogVisible by remember { mutableStateOf(false) }
+    var connectionMessage by remember { mutableStateOf<String?>(null) }
+    var signOutDialogVisible by remember { mutableStateOf(false) }
     var syncMessage by remember { mutableStateOf("Saved locally") }
     var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
     var updateDialogVisible by remember { mutableStateOf(false) }
@@ -465,7 +657,12 @@ private fun TradeProfitDesktop() {
                     editing = null
                     editorVisible = true
                 },
-                syncMessage = if (isSyncing) "Syncing..." else syncMessage
+                accountEmail = accountEmail,
+                syncMessage = when {
+                    isConnecting -> "Waiting for Google..."
+                    isSyncing -> "Syncing..."
+                    else -> syncMessage
+                }
             )
             Column(Modifier.fillMaxSize()) {
                 DesktopTopBar(
@@ -474,43 +671,28 @@ private fun TradeProfitDesktop() {
                     onSearch = { search = it },
                     accountEmail = accountEmail,
                     isSyncing = isSyncing,
+                    isConnecting = isConnecting,
+                    syncMessage = syncMessage,
                     availableUpdate = availableUpdate,
                     isCheckingUpdate = isCheckingUpdate,
                     onInstallUpdate = { updateDialogVisible = true },
                     onCheckUpdate = { checkForUpdates(reportCurrent = true) },
                     onSync = { scope.launch { sync() } },
                     onSignIn = {
-                        scope.launch {
-                            isSyncing = true
-                            runCatching {
-                                auth.signInWithGoogle()
-                                accountEmail = auth.email()
-                                    ?: error("Google did not return an account.")
-                                sync(records)
-                            }.onFailure {
-                                snackbar.showSnackbar(
-                                    "Google sign-in is not enabled yet: ${it.message ?: "provider unavailable"}"
-                                )
-                            }
-                            isSyncing = false
-                        }
+                        connectionMessage = null
+                        connectDialogVisible = true
                     },
-                    onSignOut = {
-                        scope.launch {
-                            runCatching { auth.signOut() }
-                                .onSuccess {
-                                    accountEmail = null
-                                    syncMessage = "Saved locally"
-                                }
-                                .onFailure {
-                                    snackbar.showSnackbar("Sign out failed.")
-                                }
-                        }
-                    }
+                    onSignOut = { signOutDialogVisible = true }
                 )
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier.fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(DesktopTokens.BackgroundRaised, DesktopTokens.Background)
+                            )
+                        )
+                        .padding(horizontal = 24.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (page == DesktopPage.INSIGHTS) {
                         InsightsWorkspace(
@@ -525,7 +707,7 @@ private fun TradeProfitDesktop() {
                         SummaryBand(records)
                         Row(
                             Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             TradesWorkspace(
                                 records = visibleRecords,
@@ -570,7 +752,7 @@ private fun TradeProfitDesktop() {
                                     }
                                 },
                                 onDelete = selected?.let { record -> { deleteCandidate = record } },
-                                modifier = Modifier.width(390.dp)
+                                modifier = Modifier.width(400.dp)
                             )
                         }
                     }
@@ -578,6 +760,136 @@ private fun TradeProfitDesktop() {
                 DesktopStatusBar(records.size, syncMessage)
             }
         }
+    }
+
+    if (connectDialogVisible) {
+        ConnectJournalDialog(
+            isConnecting = isConnecting,
+            message = connectionMessage,
+            onDismiss = {
+                signInJob?.cancel()
+                signInJob = null
+                isConnecting = false
+                syncMessage = "Saved locally"
+                connectDialogVisible = false
+            },
+            onCancel = {
+                signInJob?.cancel()
+                signInJob = null
+                isConnecting = false
+                syncMessage = "Saved locally"
+                connectionMessage = "Sign-in cancelled. You can try again."
+            },
+            onConnect = {
+                if (!isConnecting) {
+                    connectionMessage = null
+                    signInJob = scope.launch {
+                        isConnecting = true
+                        syncMessage = "Waiting for Google"
+                        try {
+                            accountEmail = withTimeout(DESKTOP_OAUTH_TIMEOUT_MILLIS) {
+                                auth.signInWithGoogle()
+                                auth.email()
+                                ?: error("Google did not return an account.")
+                            }
+                            isConnecting = false
+                            connectDialogVisible = false
+                            sync(records)
+                        } catch (_: TimeoutCancellationException) {
+                            isConnecting = false
+                            syncMessage = "Saved locally"
+                            connectionMessage = "Sign-in timed out. Try again when you're ready."
+                        } catch (_: CancellationException) {
+                            isConnecting = false
+                            syncMessage = "Saved locally"
+                        } catch (error: Throwable) {
+                            isConnecting = false
+                            syncMessage = "Saved locally"
+                            connectionMessage =
+                                "Could not connect: ${error.message ?: "provider unavailable"}"
+                        } finally {
+                            signInJob = null
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (signOutDialogVisible) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isSyncing) signOutDialogVisible = false
+            },
+            icon = {
+                Icon(
+                    TradeIcons.Exit,
+                    contentDescription = null,
+                    tint = DesktopTokens.Amber
+                )
+            },
+            title = { Text("Sign out and clear this PC?") },
+            text = {
+                Text(
+                    "Your journal will sync first, then its local copy will be removed from this PC. " +
+                        "Your trades stay in your Google-connected cloud journal and return when this account reconnects."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSyncing,
+                    onClick = {
+                        scope.launch {
+                            isSyncing = true
+                            syncMessage = "Syncing"
+                            runCatching {
+                                val merged = auth.sync(records)
+                                withContext(Dispatchers.IO) {
+                                    DesktopStorage.save(merged)
+                                    DesktopStorage.save(emptyList())
+                                }
+                                auth.signOut()
+                            }.onSuccess {
+                                records = emptyList()
+                                selectedId = null
+                                editing = null
+                                editorVisible = false
+                                accountEmail = null
+                                syncMessage = "Saved locally"
+                                signOutDialogVisible = false
+                                snackbar.showSnackbar("Signed out. This PC no longer keeps that journal.")
+                            }.onFailure {
+                                syncMessage = "Synced"
+                                snackbar.showSnackbar(
+                                    "Could not safely sign out: ${it.message ?: "sync unavailable"}"
+                                )
+                            }
+                            isSyncing = false
+                        }
+                    }
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Syncing")
+                    } else {
+                        Text("Sign out & clear PC")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isSyncing,
+                    onClick = { signOutDialogVisible = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (editorVisible) {
@@ -606,13 +918,20 @@ private fun TradeProfitDesktop() {
     deleteCandidate?.let { record ->
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
-            title = { Text("Delete ${record.name}?") },
+            icon = {
+                Icon(
+                    TradeIcons.Delete,
+                    contentDescription = null,
+                    tint = DesktopTokens.Red
+                )
+            },
+            title = { Text("Remove this trade?") },
             text = {
                 Text(
                     if (accountEmail == null) {
-                        "This removes the record from this PC."
+                        "${record.name} will be removed from this PC. This cannot be undone."
                     } else {
-                        "This removes the record from this PC and your synced journal."
+                        "${record.name} will be removed from this PC and your synced journal. This cannot be undone."
                     }
                 )
             },
@@ -636,7 +955,7 @@ private fun TradeProfitDesktop() {
                             }
                         }
                     }
-                ) { Text("Delete trade") }
+                ) { Text("Remove trade") }
             },
             dismissButton = {
                 TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
@@ -696,34 +1015,28 @@ private fun DesktopSidebar(
     page: DesktopPage,
     onPage: (DesktopPage) -> Unit,
     onAdd: () -> Unit,
+    accountEmail: String?,
     syncMessage: String
 ) {
     Surface(
         color = DesktopTokens.Chrome,
-        modifier = Modifier.width(204.dp).fillMaxHeight()
+        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
+        modifier = Modifier.width(220.dp).fillMaxHeight()
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 18.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    color = DesktopTokens.Amber,
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("K", color = Color(0xFF211A00), fontWeight = FontWeight.Black)
-                    }
-                }
+                DesktopBrandMark(Modifier.size(42.dp))
                 Text(
                     "Trade Profit",
                     color = DesktopTokens.Amber,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp
                 )
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(34.dp))
             DesktopPage.entries.forEach { destination ->
                 SidebarItem(
                     label = destination.label,
@@ -731,35 +1044,95 @@ private fun DesktopSidebar(
                     selected = page == destination,
                     onClick = { onPage(destination) }
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(24.dp))
             OutlinedButton(
                 onClick = onAdd,
-                modifier = Modifier.fillMaxWidth().height(42.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.Amber),
-                shape = RoundedCornerShape(8.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                border = BorderStroke(1.dp, DesktopTokens.Amber),
+                shape = RoundedCornerShape(9.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = DesktopTokens.Amber,
+                    containerColor = Color.Transparent
+                )
             ) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Icon(TradeIcons.Add, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Add trade", fontWeight = FontWeight.SemiBold)
+                Text("Add trade", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.weight(1f))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    Modifier.size(7.dp)
-                        .background(
-                            if (syncMessage == "Synced") DesktopTokens.Green else DesktopTokens.TextMuted,
-                            CircleShape
-                        )
+            ConnectionStatusCard(accountEmail, syncMessage)
+        }
+    }
+}
+
+@Composable
+private fun DesktopBrandMark(modifier: Modifier = Modifier) {
+    val mark = remember {
+        DesktopItemCatalog::class.java.getResourceAsStream("/trade-profit-icon.png")
+            ?.use { stream ->
+                SkiaImage.makeFromEncoded(stream.readBytes()).toComposeImageBitmap()
+            }
+    }
+    if (mark != null) {
+        Image(
+            bitmap = mark,
+            contentDescription = "Trade Profit",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
+    } else {
+        Surface(
+            color = DesktopTokens.Amber,
+            shape = CutCornerShape(8.dp),
+            border = BorderStroke(1.dp, DesktopTokens.AmberBright),
+            modifier = modifier
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("K", color = Color(0xFF171000), fontWeight = FontWeight.Black)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionStatusCard(accountEmail: String?, syncMessage: String) {
+    val connected = accountEmail != null
+    val busy = syncMessage.startsWith("Syncing") || syncMessage.startsWith("Waiting")
+    val accent = when {
+        busy -> DesktopTokens.Amber
+        connected -> DesktopTokens.Green
+        else -> DesktopTokens.TextMuted
+    }
+    Surface(
+        color = DesktopTokens.Surface,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(
+            1.dp,
+            if (connected) DesktopTokens.Green.copy(alpha = 0.24f) else DesktopTokens.BorderSoft
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(8.dp).background(accent, CircleShape))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (connected) "Connected" else "Local only",
+                    color = DesktopTokens.Text,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    syncMessage,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = DesktopTokens.TextMuted
+                    if (connected) syncMessage else "Stored on this PC",
+                    color = DesktopTokens.TextMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -773,19 +1146,45 @@ private fun SidebarItem(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val background = if (selected) DesktopTokens.AmberMuted else Color.Transparent
-    val foreground = if (selected) DesktopTokens.Amber else DesktopTokens.TextMuted
-    Row(
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val background = when {
+        selected -> DesktopTokens.AmberMuted
+        hovered -> DesktopTokens.SurfaceHover
+        else -> Color.Transparent
+    }
+    val foreground = when {
+        selected -> DesktopTokens.AmberBright
+        hovered -> DesktopTokens.Text
+        else -> DesktopTokens.TextMuted
+    }
+    Box(
         modifier = Modifier.fillMaxWidth()
-            .height(44.dp)
-            .background(background, RoundedCornerShape(8.dp))
+            .height(48.dp)
+            .hoverable(interactionSource)
+            .background(background, RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(icon, null, tint = foreground, modifier = Modifier.size(20.dp))
-        Text(label, color = foreground, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+        if (selected) {
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height(24.dp)
+                    .background(DesktopTokens.Amber, RoundedCornerShape(2.dp))
+            )
+        }
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(icon, null, tint = foreground, modifier = Modifier.size(20.dp))
+            Text(
+                label,
+                color = foreground,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            )
+        }
     }
 }
 
@@ -796,6 +1195,8 @@ private fun DesktopTopBar(
     onSearch: (String) -> Unit,
     accountEmail: String?,
     isSyncing: Boolean,
+    isConnecting: Boolean,
+    syncMessage: String,
     availableUpdate: AppUpdate?,
     isCheckingUpdate: Boolean,
     onInstallUpdate: () -> Unit,
@@ -807,24 +1208,27 @@ private fun DesktopTopBar(
     var accountMenu by remember { mutableStateOf(false) }
     Surface(
         color = DesktopTokens.Background,
-        modifier = Modifier.fillMaxWidth().height(72.dp)
+        modifier = Modifier.fillMaxWidth().height(86.dp)
     ) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().padding(horizontal = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column {
                 Text(
                     if (page == DesktopPage.DASHBOARD) "Your trading journal" else page.label,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 26.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = DesktopTokens.Text
                 )
                 if (page == DesktopPage.DASHBOARD) {
                     Text(
                         "Prices are entered by you",
                         style = MaterialTheme.typography.bodySmall,
-                        color = DesktopTokens.TextMuted
+                        color = DesktopTokens.TextMuted,
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -833,27 +1237,49 @@ private fun DesktopTopBar(
                 value = search,
                 onValueChange = onSearch,
                 placeholder = { Text("Search your trades") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(19.dp)) },
+                leadingIcon = { Icon(TradeIcons.Search, null, Modifier.size(19.dp)) },
                 singleLine = true,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.width(360.dp)
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.width(380.dp).height(52.dp)
             )
             OutlinedButton(
                 onClick = if (accountEmail == null) onSignIn else onSync,
-                enabled = !isSyncing,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(48.dp)
+                enabled = !isSyncing && !isConnecting,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (accountEmail == null || syncMessage != "Synced") {
+                        DesktopTokens.AmberSoft
+                    } else {
+                        DesktopTokens.Green.copy(alpha = 0.45f)
+                    }
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (accountEmail != null && syncMessage == "Synced") {
+                        DesktopTokens.GreenMuted.copy(alpha = 0.45f)
+                    } else {
+                        DesktopTokens.Surface
+                    }
+                ),
+                modifier = Modifier.height(52.dp)
             ) {
-                Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (isSyncing) "Syncing" else if (accountEmail == null) "Connect" else "Sync")
+                Text(
+                    when {
+                        isConnecting -> "Connecting"
+                        isSyncing -> "Syncing"
+                        accountEmail == null -> "Connect"
+                        syncMessage == "Synced" -> "Synced"
+                        else -> "Sync"
+                    },
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             if (availableUpdate != null) {
                 OutlinedButton(
                     onClick = onInstallUpdate,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(48.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.Amber)
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(52.dp),
+                    border = BorderStroke(1.dp, DesktopTokens.Amber)
                 ) {
                     Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -861,14 +1287,47 @@ private fun DesktopTopBar(
                 }
             }
             Box {
-                IconButton(onClick = { accountMenu = true }) {
-                    Icon(Icons.Outlined.AccountCircle, "Account", Modifier.size(26.dp))
+                Surface(
+                    color = DesktopTokens.Surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (accountEmail == null) DesktopTokens.Border else DesktopTokens.Green.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    IconButton(onClick = { accountMenu = true }) {
+                        Text(
+                            accountEmail
+                                ?.substringBefore("@")
+                                ?.firstOrNull()
+                                ?.uppercase()
+                                ?: "···",
+                            color = if (accountEmail == null) DesktopTokens.TextMuted else DesktopTokens.Text,
+                            fontSize = if (accountEmail == null) 16.sp else 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 DropdownMenu(
                     expanded = accountMenu,
                     onDismissRequest = { accountMenu = false }
                 ) {
                     if (accountEmail == null) {
+                        Column(Modifier.width(250.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                "Account",
+                                color = DesktopTokens.Text,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "Not connected",
+                                color = DesktopTokens.TextMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Sign in with Google") },
                             onClick = {
@@ -877,25 +1336,37 @@ private fun DesktopTopBar(
                             }
                         )
                     } else {
+                        Column(Modifier.width(250.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                "Signed in",
+                                color = DesktopTokens.TextMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                accountEmail,
+                                color = DesktopTokens.Text,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                syncMessage,
+                                color = if (syncMessage == "Synced") DesktopTokens.Green else DesktopTokens.TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        HorizontalDivider()
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    accountEmail,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            onClick = {}
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Sign out") },
+                            text = { Text(if (isSyncing) "Syncing..." else "Sync now") },
+                            enabled = !isSyncing,
                             onClick = {
                                 accountMenu = false
-                                onSignOut()
+                                onSync()
                             }
                         )
                     }
-                    HorizontalDivider()
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -912,11 +1383,143 @@ private fun DesktopTopBar(
                             onCheckUpdate()
                         }
                     )
+                    if (accountEmail != null) {
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Sign out") },
+                            onClick = {
+                                accountMenu = false
+                                onSignOut()
+                            }
+                        )
+                    }
                 }
             }
         }
     }
     HorizontalDivider(color = DesktopTokens.BorderSoft)
+}
+
+@Composable
+private fun ConnectJournalDialog(
+    isConnecting: Boolean,
+    message: String?,
+    onDismiss: () -> Unit,
+    onCancel: () -> Unit,
+    onConnect: () -> Unit
+) {
+    val googleButton = remember {
+        DesktopItemCatalog::class.java.getResourceAsStream("/google-signin-dark.png")
+            ?.use { stream ->
+                SkiaImage.makeFromEncoded(stream.readBytes()).toComposeImageBitmap()
+            }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = DesktopTokens.SurfaceRaised,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, DesktopTokens.Border),
+            shadowElevation = 18.dp,
+            modifier = Modifier.width(440.dp)
+        ) {
+            Column(
+                Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    "Sync with Google",
+                    fontSize = 24.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DesktopTokens.Text
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Use the same Trade Profit journal on this PC and your phone.",
+                    color = DesktopTokens.TextMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 21.sp
+                )
+                Spacer(Modifier.height(22.dp))
+                HorizontalDivider(color = DesktopTokens.BorderSoft)
+                Spacer(Modifier.height(22.dp))
+                if (isConnecting) {
+                    Surface(
+                        color = Color(0xFF131314),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8E918F)),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color(0xFFE3E3E3),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Waiting for Google...",
+                                color = Color(0xFFE3E3E3),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                } else if (googleButton != null) {
+                    Image(
+                        bitmap = googleButton,
+                        contentDescription = "Sign in with Google",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth()
+                            .height(48.dp)
+                            .clickable(onClick = onConnect)
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onConnect,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8E918F)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0xFF131314),
+                            contentColor = Color(0xFFE3E3E3)
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Sign in with Google", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (message != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = DesktopTokens.AmberMuted,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, DesktopTokens.AmberSoft),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            message,
+                            color = DesktopTokens.AmberBright,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = if (isConnecting) onCancel else onDismiss,
+                    colors = ButtonDefaults.textButtonColors(contentColor = DesktopTokens.TextMuted),
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(
+                        if (isConnecting) "Cancel" else "Not now"
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -933,13 +1536,37 @@ private fun SummaryBand(records: List<TradeRecord>) {
     val listings = records.count { it.status == TradeStatus.LISTED }
 
     Row(
-        Modifier.fillMaxWidth().height(92.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth().height(108.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        SummaryMetric("Invested", "${invested.kamas()} K", false, Modifier.weight(1f))
-        SummaryMetric("Expected profit", "${expected.kamas()} K", expected >= 0, Modifier.weight(1f))
-        SummaryMetric("Realized profit", "${realized.kamas()} K", realized >= 0, Modifier.weight(1f))
-        SummaryMetric("Active listings", listings.toString(), false, Modifier.weight(1f))
+        SummaryMetric(
+            "Invested",
+            "${invested.kamas()} K",
+            DesktopTokens.Text,
+            DesktopTokens.TextMuted,
+            Modifier.weight(1f)
+        )
+        SummaryMetric(
+            "Expected profit",
+            "${expected.kamas()} K",
+            if (expected >= 0) DesktopTokens.Green else DesktopTokens.Red,
+            DesktopTokens.Green,
+            Modifier.weight(1f)
+        )
+        SummaryMetric(
+            "Realized profit",
+            "${realized.kamas()} K",
+            if (realized >= 0) DesktopTokens.Green else DesktopTokens.Red,
+            DesktopTokens.Green,
+            Modifier.weight(1f)
+        )
+        SummaryMetric(
+            "Active listings",
+            listings.toString(),
+            DesktopTokens.Text,
+            DesktopTokens.Amber,
+            Modifier.weight(1f)
+        )
     }
 }
 
@@ -947,29 +1574,43 @@ private fun SummaryBand(records: List<TradeRecord>) {
 private fun RowScope.SummaryMetric(
     label: String,
     value: String,
-    positive: Boolean,
+    valueColor: Color,
+    accentColor: Color,
     modifier: Modifier
 ) {
     Surface(
         color = DesktopTokens.Surface,
-        shape = RoundedCornerShape(8.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.BorderSoft),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
         modifier = modifier.fillMaxHeight()
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(label, color = DesktopTokens.TextMuted, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(5.dp))
-            Text(
-                value,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (positive) DesktopTokens.Green else DesktopTokens.Text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(accentColor.copy(alpha = 0.8f))
             )
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    label,
+                    color = DesktopTokens.TextMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    value,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -989,19 +1630,20 @@ private fun TradesWorkspace(
 ) {
     Surface(
         color = DesktopTokens.Surface,
-        shape = RoundedCornerShape(10.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.BorderSoft),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
         modifier = modifier.fillMaxHeight()
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "${records.size} ${if (records.size == 1) "trade" else "trades"}",
-                    color = DesktopTokens.TextMuted,
-                    style = MaterialTheme.typography.bodySmall
+                    color = DesktopTokens.Text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.weight(1f))
                 StagePicker(stageFilter, onStageFilter)
@@ -1036,10 +1678,11 @@ private fun StagePicker(selected: TradeStatus?, onSelected: (TradeStatus?) -> Un
     Box {
         OutlinedButton(
             onClick = { expanded = true },
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.height(40.dp)
+            shape = RoundedCornerShape(9.dp),
+            modifier = Modifier.height(42.dp),
+            border = BorderStroke(1.dp, DesktopTokens.Border)
         ) {
-            Icon(Icons.Outlined.FilterList, null, Modifier.size(17.dp))
+            Icon(TradeIcons.Filter, null, Modifier.size(17.dp))
             Spacer(Modifier.width(7.dp))
             Text(selected?.label ?: "All stages")
         }
@@ -1070,8 +1713,9 @@ private fun SortPicker(selected: DesktopSort, onSelected: (DesktopSort) -> Unit)
     Box {
         OutlinedButton(
             onClick = { expanded = true },
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.height(40.dp)
+            shape = RoundedCornerShape(9.dp),
+            modifier = Modifier.height(42.dp),
+            border = BorderStroke(1.dp, DesktopTokens.Border)
         ) {
             Text(selected.label)
         }
@@ -1092,7 +1736,10 @@ private fun SortPicker(selected: DesktopSort, onSelected: (DesktopSort) -> Unit)
 @Composable
 private fun TradeTableHeader() {
     Row(
-        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth()
+            .height(46.dp)
+            .background(DesktopTokens.BackgroundRaised)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TableCell("Item", 2.2f)
@@ -1113,6 +1760,7 @@ private fun RowScope.TableCell(text: String, weight: Float, color: Color = Deskt
         modifier = Modifier.weight(weight),
         color = color,
         style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
@@ -1126,46 +1774,86 @@ private fun TradeTableRow(
     onClick: () -> Unit
 ) {
     val calculation = TradeMath.calculate(record)
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val background = when {
+        selected -> DesktopTokens.AmberMuted.copy(alpha = 0.5f)
+        hovered -> DesktopTokens.SurfaceHover
+        else -> Color.Transparent
+    }
     Surface(
-        color = if (selected) DesktopTokens.SurfaceRaised else Color.Transparent,
+        color = background,
         border = if (selected) {
-            androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.Amber)
+            BorderStroke(1.dp, DesktopTokens.AmberSoft)
         } else {
             null
         },
-        modifier = Modifier.fillMaxWidth().height(54.dp).clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth()
+            .height(64.dp)
+            .hoverable(interactionSource)
+            .clickable(onClick = onClick)
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                Modifier.weight(2.2f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                DesktopItemIcon(item?.iconUrl ?: record.iconUrl, record.name, Modifier.size(30.dp))
-                Text(record.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize()) {
+            if (selected) {
+                Box(
+                    Modifier.align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(34.dp)
+                        .background(DesktopTokens.Amber, RoundedCornerShape(2.dp))
+                )
             }
-            TableCell(record.status.label, 1.2f, stageColor(record.status))
-            TableCell(record.quantity.toString(), 0.65f, DesktopTokens.Text)
-            TableCell("${record.buyPricePerUnit.kamas()} K", 1f, DesktopTokens.Text)
-            TableCell(
-                "${(record.listingPricePerUnit ?: record.targetSalePricePerUnit).kamas()} K",
-                1f,
-                DesktopTokens.Text
-            )
-            TableCell(
-                calculation?.profit?.let { "${it.kamas()} K" } ?: "-",
-                1f,
-                if ((calculation?.profit ?: 0) >= 0) DesktopTokens.Green else DesktopTokens.Red
-            )
-            TableCell(
-                calculation?.let { "${"%.1f".format(Locale.ROOT, it.roi)}%" } ?: "-",
-                0.8f,
-                DesktopTokens.Text
-            )
-            TableCell(record.updatedAt.shortDate(), 1.1f, DesktopTokens.TextMuted)
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.weight(2.2f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    DesktopItemIcon(item?.iconUrl ?: record.iconUrl, record.name, Modifier.size(36.dp))
+                    Text(
+                        record.name,
+                        color = DesktopTokens.Text,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(Modifier.weight(1.2f)) {
+                    Surface(
+                        color = stageColor(record.status).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, stageColor(record.status).copy(alpha = 0.28f))
+                    ) {
+                        Text(
+                            record.status.label,
+                            color = stageColor(record.status),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                TableCell(record.quantity.toString(), 0.65f, DesktopTokens.Text)
+                TableCell("${record.buyPricePerUnit.kamas()} K", 1f, DesktopTokens.Text)
+                TableCell(
+                    "${(record.listingPricePerUnit ?: record.targetSalePricePerUnit).kamas()} K",
+                    1f,
+                    DesktopTokens.Text
+                )
+                TableCell(
+                    calculation?.profit?.let { "${it.kamas()} K" } ?: "-",
+                    1f,
+                    if ((calculation?.profit ?: 0) >= 0) DesktopTokens.Green else DesktopTokens.Red
+                )
+                TableCell(
+                    calculation?.let { "${"%.1f".format(Locale.ROOT, it.roi)}%" } ?: "-",
+                    0.8f,
+                    DesktopTokens.Text
+                )
+                TableCell(record.updatedAt.shortDate(), 1.1f, DesktopTokens.TextMuted)
+            }
         }
     }
 }
@@ -1178,7 +1866,7 @@ private fun EmptyTradeState(onAdd: () -> Unit) {
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            Icons.Outlined.Inventory2,
+            TradeIcons.Box,
             null,
             tint = DesktopTokens.TextMuted,
             modifier = Modifier.size(54.dp)
@@ -1189,7 +1877,7 @@ private fun EmptyTradeState(onAdd: () -> Unit) {
         Text("Add your first item to compare profit", color = DesktopTokens.TextMuted)
         Spacer(Modifier.height(18.dp))
         Button(onClick = onAdd, shape = RoundedCornerShape(8.dp)) {
-            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+            Icon(TradeIcons.Add, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Add trade")
         }
@@ -1209,12 +1897,16 @@ private fun TradeInspector(
     var tab by remember(record?.id) { mutableStateOf(InspectorTab.DETAILS) }
     Surface(
         color = DesktopTokens.Surface,
-        shape = RoundedCornerShape(10.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.BorderSoft),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
         modifier = modifier.fillMaxHeight()
     ) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(46.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .height(56.dp)
+                    .background(DesktopTokens.BackgroundRaised)
+            ) {
                 InspectorTab.entries.forEach { option ->
                     Column(
                         Modifier.weight(1f).fillMaxHeight()
@@ -1225,9 +1917,9 @@ private fun TradeInspector(
                         Text(
                             option.label,
                             color = if (tab == option) DesktopTokens.Amber else DesktopTokens.TextMuted,
-                            fontWeight = if (tab == option) FontWeight.SemiBold else FontWeight.Normal
+                            fontWeight = if (tab == option) FontWeight.Bold else FontWeight.Medium
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(13.dp))
                         Box(
                             Modifier.fillMaxWidth().height(2.dp)
                                 .background(if (tab == option) DesktopTokens.Amber else Color.Transparent)
@@ -1242,10 +1934,28 @@ private fun TradeInspector(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Outlined.Inventory2, null, tint = DesktopTokens.TextMuted, modifier = Modifier.size(42.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Text("No item selected", fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = DesktopTokens.BackgroundRaised,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
+                        modifier = Modifier.size(74.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                TradeIcons.Box,
+                                null,
+                                tint = DesktopTokens.TextSubtle,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        "No item selected",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         "Select a trade to view details",
                         color = DesktopTokens.TextMuted,
@@ -1273,65 +1983,203 @@ private fun InspectorDetails(
 ) {
     val calculation = TradeMath.calculate(record)
     Column(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize()
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DesktopItemIcon(item?.iconUrl ?: record.iconUrl, record.name, Modifier.size(48.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            DesktopItemIcon(item?.iconUrl ?: record.iconUrl, record.name, Modifier.size(54.dp))
             Column(Modifier.weight(1f)) {
-                Text(record.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(record.status.label, color = stageColor(record.status), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    record.name,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                Surface(
+                    color = stageColor(record.status).copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        record.status.label,
+                        color = stageColor(record.status),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
         HorizontalDivider(color = DesktopTokens.BorderSoft)
-        DetailRow("Quantity", record.quantity.toString())
-        DetailRow("Buy / unit", "${record.buyPricePerUnit.kamas()} K")
-        DetailRow("Listing / unit", "${(record.listingPricePerUnit ?: record.targetSalePricePerUnit).kamas()} K")
-        DetailRow("Other costs", "${record.otherCosts.kamas()} K")
-        DetailRow(
-            "Profit",
-            calculation?.profit?.let { "${it.kamas()} K" } ?: "-",
-            if ((calculation?.profit ?: 0) >= 0) DesktopTokens.Green else DesktopTokens.Red
-        )
-        DetailRow("ROI", calculation?.let { "${"%.1f".format(Locale.ROOT, it.roi)}%" } ?: "-")
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            InspectorAction(
+                label = "Edit",
+                icon = TradeIcons.Edit,
+                onClick = onEdit,
+                modifier = Modifier.weight(1f)
+            )
+            InspectorAction(
+                label = "Copy",
+                icon = TradeIcons.Copy,
+                onClick = onDuplicate,
+                modifier = Modifier.weight(1f)
+            )
+            InspectorAction(
+                label = "Remove",
+                icon = TradeIcons.Delete,
+                onClick = onDelete,
+                tint = DesktopTokens.Red,
+                modifier = Modifier.weight(1f)
+            )
+        }
         HorizontalDivider(color = DesktopTokens.BorderSoft)
-        Text("Status timeline", fontWeight = FontWeight.SemiBold)
-        TradeStatus.entries.forEach { status ->
-            val reached = status.ordinal <= record.status.ordinal
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 18.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    InspectorMetric(
+                        label = "Expected profit",
+                        value = calculation?.profit?.let { "${it.kamas()} K" } ?: "-",
+                        valueColor = if ((calculation?.profit ?: 0) >= 0) {
+                            DesktopTokens.Green
+                        } else {
+                            DesktopTokens.Red
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    InspectorMetric(
+                        label = "ROI",
+                        value = calculation?.let {
+                            "${"%.1f".format(Locale.ROOT, it.roi)}%"
+                        } ?: "-",
+                        valueColor = DesktopTokens.AmberBright,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            item {
+                Text(
+                    "Trade details",
+                    color = DesktopTokens.TextMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            item {
+                Surface(
+                    color = DesktopTokens.BackgroundRaised,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, DesktopTokens.BorderSoft)
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        DetailRow("Quantity", record.quantity.toString())
+                        DetailRow("Buy / unit", "${record.buyPricePerUnit.kamas()} K")
+                        DetailRow(
+                            "Listing / unit",
+                            "${(record.listingPricePerUnit ?: record.targetSalePricePerUnit).kamas()} K"
+                        )
+                        DetailRow("Other costs", "${record.otherCosts.kamas()} K")
+                    }
+                }
+            }
+            item {
+                Text(
+                    "Status timeline",
+                    color = DesktopTokens.TextMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            items(TradeStatus.entries) { status ->
+                val reached = status.ordinal <= record.status.ordinal
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 Icon(
-                    if (reached) Icons.Outlined.CheckCircle else Icons.Outlined.Check,
+                    if (reached) TradeIcons.CheckCircle else TradeIcons.Circle,
                     null,
                     tint = if (reached) stageColor(status) else DesktopTokens.Border,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(10.dp))
-                Text(status.label, color = if (reached) DesktopTokens.Text else DesktopTokens.TextMuted)
+                    Text(
+                        status.label,
+                        color = if (reached) DesktopTokens.Text else DesktopTokens.TextMuted,
+                        fontWeight = if (status == record.status) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                    if (status == record.status) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "Current",
+                            color = stageColor(status),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onEdit?.invoke() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
-                Icon(Icons.Outlined.Edit, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Edit")
-            }
-            OutlinedButton(onClick = { onDuplicate?.invoke() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
-                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Copy")
-            }
-        }
-        OutlinedButton(
-            onClick = { onDelete?.invoke() },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = DesktopTokens.Red),
-            border = androidx.compose.foundation.BorderStroke(1.dp, DesktopTokens.Red)
-        ) {
-            Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(17.dp))
-            Spacer(Modifier.width(7.dp))
-            Text("Delete trade")
+    }
+}
+
+@Composable
+private fun InspectorAction(
+    label: String,
+    icon: ImageVector,
+    onClick: (() -> Unit)?,
+    modifier: Modifier,
+    tint: Color = DesktopTokens.Text
+) {
+    OutlinedButton(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        modifier = modifier.height(38.dp),
+        shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = tint),
+        border = BorderStroke(
+            1.dp,
+            if (tint == DesktopTokens.Red) DesktopTokens.Red.copy(alpha = 0.65f)
+            else DesktopTokens.Border
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+    ) {
+        Icon(icon, null, Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun InspectorMetric(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier
+) {
+    Surface(
+        color = DesktopTokens.BackgroundRaised,
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(horizontal = 13.dp, vertical = 12.dp)) {
+            Text(label, color = DesktopTokens.TextMuted, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(5.dp))
+            Text(value, color = valueColor, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
         }
     }
 }
@@ -1647,18 +2495,26 @@ private fun InsightPanel(
 private fun DesktopStatusBar(recordCount: Int, message: String) {
     Surface(
         color = DesktopTokens.Chrome,
-        modifier = Modifier.fillMaxWidth().height(30.dp)
+        border = BorderStroke(1.dp, DesktopTokens.BorderSoft),
+        modifier = Modifier.fillMaxWidth().height(34.dp)
     ) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 "$recordCount ${if (recordCount == 1) "trade" else "trades"}",
-                color = DesktopTokens.TextMuted,
+                color = DesktopTokens.TextSubtle,
                 style = MaterialTheme.typography.labelSmall
             )
             Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(6.dp).background(
+                    if (message == "Synced") DesktopTokens.Green else DesktopTokens.TextSubtle,
+                    CircleShape
+                )
+            )
+            Spacer(Modifier.width(7.dp))
             Text(message, color = DesktopTokens.TextMuted, style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -2008,7 +2864,7 @@ private fun DesktopItemNameField(
                     )
                 } else {
                     Icon(
-                        Icons.Outlined.Search,
+                        TradeIcons.Search,
                         contentDescription = null,
                         tint = if (selectedAnkamaId != null) {
                             DesktopTokens.Amber
@@ -2114,7 +2970,7 @@ private fun DesktopItemIcon(
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    Icons.Outlined.Inventory2,
+                    TradeIcons.Box,
                     contentDescription = null,
                     tint = DesktopTokens.TextMuted,
                     modifier = Modifier.fillMaxSize(0.55f)

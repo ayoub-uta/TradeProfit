@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":core"))
     implementation(platform("io.github.jan-tennert.supabase:bom:3.0.0"))
     implementation("io.github.jan-tennert.supabase:auth-kt")
+    implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.ktor:ktor-client-cio:3.0.0-rc-1")
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
@@ -49,6 +50,7 @@ compose.desktop {
                 menuGroup = "Trade Profit"
                 shortcut = true
                 perUserInstall = true
+                iconFile.set(project.file("src/main/resources/trade-profit-icon.ico"))
             }
         }
     }

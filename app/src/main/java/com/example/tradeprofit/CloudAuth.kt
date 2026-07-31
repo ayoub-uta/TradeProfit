@@ -12,9 +12,21 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.handleDeeplinks
 import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.time.Instant
 import java.util.UUID
+
+@Serializable
+private data class AndroidTradeTombstone(
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("client_updated_at") val clientUpdatedAt: String,
+    @SerialName("deleted_at") val deletedAt: String
+)
 
 object AndroidCloudAuth {
     private const val DEEP_LINK_SCHEME = "tradeprofit"
@@ -37,6 +49,7 @@ object AndroidCloudAuth {
                     scheme = DEEP_LINK_SCHEME
                     host = DEEP_LINK_HOST
                 }
+                install(Postgrest)
             }
         }
     }
@@ -71,16 +84,19 @@ object AndroidCloudAuth {
         val session = configuredClient().auth.currentSessionOrNull()
             ?: error("Sign in before syncing.")
         val userId = session.user?.id ?: error("The signed-in account has no user id.")
-        TradeCloudApi(
-            projectUrl = BuildConfig.SUPABASE_URL,
-            publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
-        ).tombstone(
-            userId = userId,
-            recordId = recordId,
-            deviceId = deviceId(context),
-            deletedAtMillis = System.currentTimeMillis(),
-            accessToken = session.accessToken
-        )
+        val timestamp = Instant.now().toString()
+        configuredClient().from("trade_records").update(
+            AndroidTradeTombstone(
+                deviceId = deviceId(context),
+                clientUpdatedAt = timestamp,
+                deletedAt = timestamp
+            )
+        ) {
+            filter {
+                eq("user_id", userId)
+                eq("id", recordId)
+            }
+        }
     }
 
     private fun deviceId(context: Context): String {
