@@ -75,7 +75,11 @@ jobs:
           Copy-Item -LiteralPath $installer.FullName -Destination trade-profit-windows-x64.msi
           $portable = Get-Item -LiteralPath desktopApp/build/compose/binaries/main/portable/trade-profit-windows-portable.exe
           if ($portable.Length -lt 1000000) { throw "The portable executable is unexpectedly small." }
-          $smoke = Start-Process -FilePath $portable.FullName -ArgumentList "--portable-self-test" -PassThru -Wait
+          $smoke = Start-Process -FilePath $portable.FullName -ArgumentList "--portable-self-test" -PassThru
+          if (-not $smoke.WaitForExit(120000)) {
+            Stop-Process -Id $smoke.Id -Force -ErrorAction SilentlyContinue
+            throw "The portable executable self-test timed out."
+          }
           if ($smoke.ExitCode -ne 0) { throw "The portable executable self-test failed with exit code $($smoke.ExitCode)." }
           $portableCache = Join-Path $env:LOCALAPPDATA "Trade Profit/portable/$packageVersion"
           $portableExe = Join-Path $portableCache "Trade Profit.exe"

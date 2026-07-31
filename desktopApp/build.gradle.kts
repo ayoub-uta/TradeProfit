@@ -45,7 +45,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Trade Profit"
-            packageVersion = "3.6.2"
+            packageVersion = "3.6.3"
             vendor = "Trade Profit"
             description = "A private Dofus trade and profit tracker"
             windows {
@@ -80,7 +80,7 @@ val generatePortableLauncher = tasks.register("generatePortableLauncher") {
     val launcherTemplate = layout.projectDirectory.file("src/portableLauncher/PortableLauncher.cs")
     inputs.file(launcherTemplate)
     inputs.file(portablePayloadFile)
-    inputs.property("appVersion", "3.6.2")
+    inputs.property("appVersion", "3.6.3")
     outputs.file(generatedPortableLauncher)
 
     doLast {
@@ -89,7 +89,7 @@ val generatePortableLauncher = tasks.register("generatePortableLauncher") {
             .digest(payload.readBytes())
             .joinToString("") { "%02x".format(it) }
         val source = launcherTemplate.asFile.readText()
-            .replace("@APP_VERSION@", "3.6.2")
+            .replace("@APP_VERSION@", "3.6.3")
             .replace("@PAYLOAD_SHA256@", payloadHash)
         val output = generatedPortableLauncher.get().asFile
         output.parentFile.mkdirs()

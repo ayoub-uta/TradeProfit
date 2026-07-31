@@ -116,8 +116,8 @@ accepting future updates.
 After merging a version bump, publish both platforms by pushing a matching tag:
 
 ```powershell
-git tag v3.6.2
-git push origin v3.6.2
+git tag v3.6.3
+git push origin v3.6.3
 ```
 
 The release workflow builds a signed `trade-profit-android.apk`, a Windows

@@ -9,7 +9,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
-internal const val DESKTOP_APP_VERSION = "3.6.2"
+internal const val DESKTOP_APP_VERSION = "3.6.3"
 internal const val PORTABLE_LAUNCHER_ENV = "TRADE_PROFIT_PORTABLE_LAUNCHER"
 
 internal val desktopUpdatePlatform: UpdatePlatform
