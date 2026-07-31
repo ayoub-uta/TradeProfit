@@ -36,13 +36,6 @@ private data class CloudTradeMutation(
     @SerialName("deleted_at") val deletedAt: String? = null
 )
 
-@Serializable
-private data class TombstoneMutation(
-    @SerialName("device_id") val deviceId: String,
-    @SerialName("client_updated_at") val clientUpdatedAt: String,
-    @SerialName("deleted_at") val deletedAt: String
-)
-
 data class SyncMergeResult(
     val records: List<TradeRecord>,
     val recordsToUpload: List<TradeRecord>
@@ -128,32 +121,6 @@ class TradeCloudApi(
             accessToken = accessToken,
             body = body,
             prefer = "resolution=merge-duplicates,return=minimal"
-        )
-    }
-
-    fun tombstone(
-        userId: String,
-        recordId: String,
-        deviceId: String,
-        deletedAtMillis: Long,
-        accessToken: String
-    ) {
-        requireUuid(userId)
-        requireUuid(recordId)
-        requireUuid(deviceId)
-        val timestamp = deletedAtMillis.isoTimestamp()
-        request(
-            method = "PATCH",
-            path = "/rest/v1/trade_records?user_id=eq.$userId&id=eq.$recordId",
-            accessToken = accessToken,
-            body = json.encodeToString(
-                TombstoneMutation(
-                    deviceId = deviceId,
-                    clientUpdatedAt = timestamp,
-                    deletedAt = timestamp
-                )
-            ),
-            prefer = "return=minimal"
         )
     }
 
