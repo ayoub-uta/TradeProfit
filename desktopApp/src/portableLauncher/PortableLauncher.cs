@@ -26,6 +26,8 @@ internal static class PortableLauncher
     [STAThread]
     private static int Main(string[] args)
     {
+        bool selfTest = args != null && args.Length == 1 &&
+            String.Equals(args[0], "--portable-self-test", StringComparison.Ordinal);
         try
         {
             string cacheRoot = Path.Combine(
@@ -67,8 +69,7 @@ internal static class PortableLauncher
             }
 
             DeleteOldCaches(cacheRoot, appDirectory);
-            if (args != null && args.Length == 1 &&
-                String.Equals(args[0], "--portable-self-test", StringComparison.Ordinal))
+            if (selfTest)
             {
                 return 0;
             }
@@ -77,12 +78,15 @@ internal static class PortableLauncher
         }
         catch (Exception error)
         {
-            MessageBox.Show(
-                "Trade Profit could not start.\n\n" + error.Message,
-                "Trade Profit",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
+            if (!selfTest)
+            {
+                MessageBox.Show(
+                    "Trade Profit could not start.\n\n" + error.Message,
+                    "Trade Profit",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+            }
             return 1;
         }
     }
