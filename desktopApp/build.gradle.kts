@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.gradle.api.tasks.bundling.Zip
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -43,7 +44,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Trade Profit"
-            packageVersion = "3.6.0"
+            packageVersion = "3.6.1"
             vendor = "Trade Profit"
             description = "A private Dofus trade and profit tracker"
             windows {
@@ -53,5 +54,20 @@ compose.desktop {
                 iconFile.set(project.file("src/main/resources/trade-profit-icon.ico"))
             }
         }
+    }
+}
+
+val portableAppDirectory = layout.buildDirectory.dir("compose/binaries/main/app/Trade Profit")
+
+tasks.register<Zip>("packagePortableZip") {
+    group = "distribution"
+    description = "Builds a self-contained portable Windows ZIP."
+    dependsOn("createDistributable")
+
+    archiveFileName.set("trade-profit-windows-portable.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/portable"))
+
+    from(portableAppDirectory) {
+        into("Trade Profit")
     }
 }
