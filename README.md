@@ -116,16 +116,18 @@ accepting future updates.
 After merging a version bump, publish both platforms by pushing a matching tag:
 
 ```powershell
-git tag v3.6.0
-git push origin v3.6.0
+git tag v3.6.2
+git push origin v3.6.2
 ```
 
-The release workflow builds a signed `trade-profit-android.apk` and a
-`trade-profit-windows-x64.msi`. It also builds
-`trade-profit-windows-portable.zip`, a self-contained Windows version that can
-be extracted and run without installation or a separate Java runtime. The MSI
-filename is part of the updater contract and should not be changed without
-updating the clients.
+The release workflow builds a signed `trade-profit-android.apk`, a Windows
+installer named `trade-profit-windows-x64.msi`, and a one-file portable build
+named `trade-profit-windows-portable.exe`. The portable build needs no installer,
+manual extraction, or separate Java runtime: download it and open it. On first
+launch it verifies and prepares its private runtime in the current user's local
+app cache, then reuses that cache on later launches. These stable filenames are
+part of the updater contract and should not be changed without updating the
+clients.
 
 ## Refresh the item catalog
 

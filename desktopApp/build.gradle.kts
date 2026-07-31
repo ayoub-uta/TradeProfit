@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.gradle.api.tasks.bundling.Zip
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.MessageDigest
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -44,7 +45,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Trade Profit"
-            packageVersion = "3.6.1"
+            packageVersion = "3.6.2"
             vendor = "Trade Profit"
             description = "A private Dofus trade and profit tracker"
             windows {
@@ -58,16 +59,81 @@ compose.desktop {
 }
 
 val portableAppDirectory = layout.buildDirectory.dir("compose/binaries/main/app/Trade Profit")
+val portableBuildDirectory = layout.buildDirectory.dir("compose/binaries/main/portable")
+val portablePayloadFile = portableBuildDirectory.map { it.file("trade-profit-payload.zip") }
+val generatedPortableLauncher = layout.buildDirectory.file("generated/portableLauncher/PortableLauncher.cs")
+val portableExecutable = portableBuildDirectory.map { it.file("trade-profit-windows-portable.exe") }
 
-tasks.register<Zip>("packagePortableZip") {
+val packagePortablePayload = tasks.register<Zip>("packagePortablePayload") {
     group = "distribution"
-    description = "Builds a self-contained portable Windows ZIP."
+    description = "Builds the embedded payload for the one-file Windows launcher."
     dependsOn("createDistributable")
 
-    archiveFileName.set("trade-profit-windows-portable.zip")
-    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/portable"))
+    archiveFileName.set(portablePayloadFile.map { it.asFile.name })
+    destinationDirectory.set(portableBuildDirectory)
 
-    from(portableAppDirectory) {
-        into("Trade Profit")
+    from(portableAppDirectory)
+}
+
+val generatePortableLauncher = tasks.register("generatePortableLauncher") {
+    dependsOn(packagePortablePayload)
+    val launcherTemplate = layout.projectDirectory.file("src/portableLauncher/PortableLauncher.cs")
+    inputs.file(launcherTemplate)
+    inputs.file(portablePayloadFile)
+    inputs.property("appVersion", "3.6.2")
+    outputs.file(generatedPortableLauncher)
+
+    doLast {
+        val payload = portablePayloadFile.get().asFile
+        val payloadHash = MessageDigest.getInstance("SHA-256")
+            .digest(payload.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        val source = launcherTemplate.asFile.readText()
+            .replace("@APP_VERSION@", "3.6.2")
+            .replace("@PAYLOAD_SHA256@", payloadHash)
+        val output = generatedPortableLauncher.get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(source)
+    }
+}
+
+tasks.register<Exec>("packagePortableExe") {
+    group = "distribution"
+    description = "Builds a self-contained one-file Windows portable executable."
+    dependsOn(generatePortableLauncher)
+    inputs.file(generatedPortableLauncher)
+    inputs.file(portablePayloadFile)
+    inputs.file("src/main/resources/trade-profit-icon.ico")
+    outputs.file(portableExecutable)
+
+    doFirst {
+        require(System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+            "The portable Windows executable must be built on Windows."
+        }
+        val windowsDirectory = System.getenv("WINDIR") ?: "C:/Windows"
+        val frameworkDirectories = listOf(
+            file("$windowsDirectory/Microsoft.NET/Framework64/v4.0.30319"),
+            file("$windowsDirectory/Microsoft.NET/Framework/v4.0.30319")
+        )
+        val frameworkDirectory = frameworkDirectories.firstOrNull {
+            it.resolve("csc.exe").isFile
+        } ?: error("The Windows .NET Framework C# compiler was not found.")
+        val output = portableExecutable.get().asFile
+        output.parentFile.mkdirs()
+
+        commandLine(
+            frameworkDirectory.resolve("csc.exe").absolutePath,
+            "/nologo",
+            "/target:winexe",
+            "/platform:x64",
+            "/optimize+",
+            "/reference:${frameworkDirectory.resolve("System.IO.Compression.dll").absolutePath}",
+            "/reference:${frameworkDirectory.resolve("System.IO.Compression.FileSystem.dll").absolutePath}",
+            "/reference:${frameworkDirectory.resolve("System.Windows.Forms.dll").absolutePath}",
+            "/win32icon:${file("src/main/resources/trade-profit-icon.ico").absolutePath}",
+            "/resource:${portablePayloadFile.get().asFile.absolutePath},TradeProfit.Payload",
+            "/out:${output.absolutePath}",
+            generatedPortableLauncher.get().asFile.absolutePath
+        )
     }
 }

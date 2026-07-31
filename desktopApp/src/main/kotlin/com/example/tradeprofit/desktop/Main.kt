@@ -507,14 +507,14 @@ fun main() = application {
         }
         MaterialTheme(colorScheme = DesktopColors) {
             Surface(Modifier.fillMaxSize()) {
-                TradeProfitDesktop()
+                TradeProfitDesktop(onExit = ::exitApplication)
             }
         }
     }
 }
 
 @Composable
-private fun TradeProfitDesktop() {
+private fun TradeProfitDesktop(onExit: () -> Unit) {
     var records by remember { mutableStateOf(emptyList<TradeRecord>()) }
     var page by remember { mutableStateOf(DesktopPage.DASHBOARD) }
     var search by remember { mutableStateOf("") }
@@ -583,7 +583,7 @@ private fun TradeProfitDesktop() {
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    AppUpdateChecker.check(DESKTOP_APP_VERSION, UpdatePlatform.WINDOWS)
+                    AppUpdateChecker.check(DESKTOP_APP_VERSION, desktopUpdatePlatform)
                 }
             }.onSuccess { update ->
                 availableUpdate = update
@@ -617,7 +617,7 @@ private fun TradeProfitDesktop() {
     LaunchedEffect(Unit) {
         val update = withContext(Dispatchers.IO) {
             runCatching {
-                AppUpdateChecker.check(DESKTOP_APP_VERSION, UpdatePlatform.WINDOWS)
+                AppUpdateChecker.check(DESKTOP_APP_VERSION, desktopUpdatePlatform)
             }.getOrNull()
         }
         if (update != null) {
@@ -965,12 +965,17 @@ private fun TradeProfitDesktop() {
 
     val update = availableUpdate
     if (update != null && updateDialogVisible) {
+        val isPortableUpdate = desktopUpdatePlatform == UpdatePlatform.WINDOWS_PORTABLE
         AlertDialog(
             onDismissRequest = { updateDialogVisible = false },
             title = { Text("Version ${update.version} is available") },
             text = {
                 Text(
-                    "Trade Profit will verify the GitHub release, then Windows Installer will ask you to approve the update."
+                    if (isPortableUpdate) {
+                        "Trade Profit will verify the new portable version, replace this copy, and restart."
+                    } else {
+                        "Trade Profit will verify the GitHub release, then Windows Installer will ask you to approve the update."
+                    }
                 )
             },
             confirmButton = {
@@ -980,14 +985,19 @@ private fun TradeProfitDesktop() {
                         isInstallingUpdate = true
                         scope.launch {
                             runCatching {
-                                withContext(Dispatchers.IO) {
+                                val launch = withContext(Dispatchers.IO) {
                                     DesktopAppUpdater.downloadAndLaunch(update)
+                                }
+                                if (launch == DesktopUpdateLaunch.PORTABLE_RESTART) {
+                                    onExit()
                                 }
                             }.onSuccess {
                                 updateDialogVisible = false
-                                snackbar.showSnackbar(
-                                    "Update downloaded. Complete the Windows Installer prompt."
-                                )
+                                if (!isPortableUpdate) {
+                                    snackbar.showSnackbar(
+                                        "Update downloaded. Complete the Windows Installer prompt."
+                                    )
+                                }
                             }.onFailure {
                                 snackbar.showSnackbar(
                                     "Update failed: ${it.message ?: "download unavailable"}"
@@ -997,7 +1007,11 @@ private fun TradeProfitDesktop() {
                         }
                     }
                 ) {
-                    Text(if (isInstallingUpdate) "Downloading..." else "Install update")
+                    Text(
+                        if (isInstallingUpdate) "Downloading..."
+                        else if (isPortableUpdate) "Update and restart"
+                        else "Install update"
+                    )
                 }
             },
             dismissButton = {

@@ -1,6 +1,7 @@
 package com.example.tradeprofit.desktop
 
 import com.example.tradeprofit.core.AppUpdate
+import com.example.tradeprofit.core.UpdatePlatform
 import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.Files
@@ -8,10 +9,23 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
-internal const val DESKTOP_APP_VERSION = "3.6.1"
+internal const val DESKTOP_APP_VERSION = "3.6.2"
+internal const val PORTABLE_LAUNCHER_ENV = "TRADE_PROFIT_PORTABLE_LAUNCHER"
+
+internal val desktopUpdatePlatform: UpdatePlatform
+    get() = if (System.getenv(PORTABLE_LAUNCHER_ENV).isNullOrBlank()) {
+        UpdatePlatform.WINDOWS
+    } else {
+        UpdatePlatform.WINDOWS_PORTABLE
+    }
+
+internal enum class DesktopUpdateLaunch {
+    INSTALLER,
+    PORTABLE_RESTART
+}
 
 internal object DesktopAppUpdater {
-    fun downloadAndLaunch(update: AppUpdate) {
+    fun downloadAndLaunch(update: AppUpdate): DesktopUpdateLaunch {
         val updateDirectory = Files.createDirectories(
             Path.of(
                 System.getenv("APPDATA") ?: System.getProperty("user.home"),
@@ -67,7 +81,43 @@ internal object DesktopAppUpdater {
             connection.disconnect()
         }
 
-        ProcessBuilder("msiexec.exe", "/i", finalPath.toString()).start()
+        return when (update.assetName.lowercase()) {
+            "trade-profit-windows-x64.msi" -> {
+                ProcessBuilder("msiexec.exe", "/i", finalPath.toString()).start()
+                DesktopUpdateLaunch.INSTALLER
+            }
+
+            "trade-profit-windows-portable.exe" -> {
+                val launcherValue = System.getenv(PORTABLE_LAUNCHER_ENV)
+                    ?: error("The portable launcher path is unavailable.")
+                val launcher = Path.of(launcherValue).toAbsolutePath().normalize()
+                require(launcher.fileName.toString().endsWith(".exe", ignoreCase = true)) {
+                    "The portable launcher path is invalid."
+                }
+                require(Files.isRegularFile(launcher)) {
+                    "The portable launcher could not be found."
+                }
+
+                if (launcher != finalPath.toAbsolutePath().normalize()) {
+                    val replacement = launcher.resolveSibling("${launcher.fileName}.update")
+                    Files.copy(finalPath, replacement, StandardCopyOption.REPLACE_EXISTING)
+                    try {
+                        Files.move(
+                            replacement,
+                            launcher,
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE
+                        )
+                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                        Files.move(replacement, launcher, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+                ProcessBuilder(launcher.toString()).start()
+                DesktopUpdateLaunch.PORTABLE_RESTART
+            }
+
+            else -> error("Unsupported Windows update package: ${update.assetName}")
+        }
     }
 
     private fun openTrustedDownload(downloadUrl: String): HttpURLConnection {
